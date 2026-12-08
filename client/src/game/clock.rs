@@ -1,7 +1,7 @@
 use crate::{
     CONFIG,
     event::{self, Event},
-    stopwatch::Stopwatch,
+    frame,
 };
 use base::{
     math::{
@@ -54,9 +54,9 @@ impl Clock {
 }
 
 impl event::Handler for Clock {
-    type Context<'a> = &'a Stopwatch;
+    type Context<'a> = &'a frame::Time;
 
-    fn handle(&mut self, event: &Event, &Stopwatch { dt, .. }: Self::Context<'_>) {
+    fn handle(&mut self, event: &Event, &frame::Time { dt, .. }: Self::Context<'_>) {
         match *event {
             Event::Control(control::Event::TimeInitialized {
                 ticks_per_second,

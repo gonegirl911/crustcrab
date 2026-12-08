@@ -1,19 +1,13 @@
 pub(crate) mod blit;
-mod dither;
 mod tonemap;
 
-use super::{Renderer, Surface, render_pass::color_pass, texture::screen::ScreenTextureArray};
+use super::{render_pass::color_pass, surface::Surface, texture::screen::ScreenTextureArray};
 use crate::event::{self, Event};
-use blit::Blit;
-use dither::Dither;
-use enum_map::EnumMap;
 use tonemap::Tonemap;
 
 pub(crate) struct PostProcessor {
     textures: ScreenTextureArray<2>,
-    blits: EnumMap<blit::Operation, Blit>,
     tonemap: Tonemap,
-    dither: Dither,
 }
 
 impl PostProcessor {
@@ -21,24 +15,10 @@ impl PostProcessor {
     const CURRENT_INDEX: usize = 0;
     const SPARE_INDEX: usize = 1;
 
-    pub(crate) fn new(renderer: &Renderer, surface: &Surface) -> Self {
-        let textures = ScreenTextureArray::new(renderer, surface, Self::FORMAT);
-        let blits = EnumMap::from_fn(|operation| {
-            Blit::builder()
-                .renderer(renderer)
-                .input_bind_group_layout(&textures.bind_group_layout)
-                .operation(operation)
-                .format(Self::FORMAT)
-                .build()
-        });
-        let tonemap = Tonemap::new(renderer, &textures.bind_group_layout, Self::FORMAT);
-        let dither = Dither::new(renderer, &textures.bind_group_layout, Self::FORMAT);
-        Self {
-            textures,
-            blits,
-            tonemap,
-            dither,
-        }
+    pub(crate) fn new(device: &wgpu::Device, surface_config: &wgpu::SurfaceConfiguration) -> Self {
+        let textures = ScreenTextureArray::new(device, surface_config, Self::FORMAT);
+        let tonemap = Tonemap::new(device, &textures.bind_group_layout, Self::FORMAT);
+        Self { textures, tonemap }
     }
 
     pub(crate) fn current_view(&self) -> &wgpu::TextureView {
@@ -61,42 +41,12 @@ impl PostProcessor {
         &self.textures.bind_groups[Self::SPARE_INDEX]
     }
 
-    pub(crate) fn encode_srgb(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        Self::step(
-            &mut self.textures,
-            encoder,
-            |render_pass, current_bind_group| {
-                self.blits[blit::Operation::EncodeSrgb].draw(render_pass, current_bind_group);
-            },
-        );
-    }
-
-    pub(crate) fn decode_srgb(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        Self::step(
-            &mut self.textures,
-            encoder,
-            |render_pass, current_bind_group| {
-                self.blits[blit::Operation::DecodeSrgb].draw(render_pass, current_bind_group);
-            },
-        );
-    }
-
     pub(crate) fn tonemap(&mut self, encoder: &mut wgpu::CommandEncoder) {
         Self::step(
             &mut self.textures,
             encoder,
             |render_pass, current_bind_group| {
                 self.tonemap.draw(render_pass, current_bind_group);
-            },
-        );
-    }
-
-    pub(crate) fn dither(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        Self::step(
-            &mut self.textures,
-            encoder,
-            |render_pass, current_bind_group| {
-                self.dither.draw(render_pass, current_bind_group);
             },
         );
     }
@@ -118,9 +68,9 @@ impl PostProcessor {
 }
 
 impl event::Handler for PostProcessor {
-    type Context<'a> = (&'a Renderer, &'a Surface);
+    type Context<'a> = (&'a wgpu::Device, &'a Surface<'a>);
 
-    fn handle(&mut self, event: &Event, (renderer, surface): Self::Context<'_>) {
-        self.textures.handle(event, (renderer, surface));
+    fn handle(&mut self, event: &Event, (device, surface): Self::Context<'_>) {
+        self.textures.handle(event, (device, surface));
     }
 }

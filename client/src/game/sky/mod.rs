@@ -5,9 +5,7 @@ mod star;
 use super::clock::RenderTime;
 use crate::{
     CONFIG,
-    renderer::{
-        Renderer, buffer::MemoryState, render_pass::color_pass, types::Float3, uniform::Uniform,
-    },
+    renderer::{memory, render_pass::color_pass, types::Float3, uniform::Uniform},
 };
 use atmosphere::Atmosphere;
 use base::{
@@ -26,22 +24,24 @@ pub(super) struct Sky {
 
 impl Sky {
     pub(super) fn new(
-        renderer: &Renderer,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
         player_uniform_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let uniform = Uniform::new(
-            renderer,
-            MemoryState::UNINIT,
+            device,
+            memory::State::UNINIT,
             wgpu::ShaderStages::VERTEX_FRAGMENT,
         );
         let atmosphere = Atmosphere::new(
-            renderer,
+            device,
             player_uniform_bind_group_layout,
             &uniform.bind_group_layout,
         );
-        let stars = star::Dome::new(renderer, player_uniform_bind_group_layout);
+        let stars = star::Dome::new(device, player_uniform_bind_group_layout);
         let objects = object::Set::new(
-            renderer,
+            device,
+            queue,
             player_uniform_bind_group_layout,
             &uniform.bind_group_layout,
         );
@@ -56,13 +56,13 @@ impl Sky {
     #[rustfmt::skip]
     pub(super) fn draw(
         &self,
-        renderer: &Renderer,
+        queue: &wgpu::Queue,
         view: &wgpu::TextureView,
         encoder: &mut wgpu::CommandEncoder,
         player_uniform_bind_group: &wgpu::BindGroup,
         time: &RenderTime,
     ) {
-        self.uniform.set(renderer, &UniformData::new(time));
+        self.uniform.set(queue, &UniformData::new(time));
 
         let mut render_pass = color_pass(view, encoder, wgpu::LoadOp::Clear(Default::default()));
         self.atmosphere.draw(

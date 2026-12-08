@@ -1,4 +1,4 @@
-#![feature(int_roundings, mut_restriction)]
+#![feature(int_roundings, mut_restriction, write_all_vectored)]
 
 pub mod game;
 mod grid;

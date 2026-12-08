@@ -2,9 +2,8 @@ use super::{clock::RenderTime, world::mesh::SideShade};
 use crate::{
     CONFIG,
     renderer::{
-        Renderer,
-        buffer::MemoryState,
-        texture::data::{DataTexture, Rgba16Unorm},
+        memory,
+        texture::{Rgba16Unorm, data::DataTexture},
         uniform::Uniform,
     },
 };
@@ -25,15 +24,16 @@ pub(super) struct Shading {
 }
 
 impl Shading {
-    pub(super) fn new(renderer: &Renderer) -> Self {
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         Self {
             uniform: Uniform::new(
-                renderer,
-                MemoryState::Immutable(&Default::default()),
+                device,
+                memory::State::Immutable(&Default::default()),
                 wgpu::ShaderStages::VERTEX,
             ),
             texture: DataTexture::builder()
-                .renderer(renderer)
+                .device(device)
+                .queue(queue)
                 .size(wgpu::Extent3d {
                     width: LightTable::AO_LEVELS as u32,
                     height: LightTable::LIGHT_LEVELS as u32,
@@ -49,12 +49,12 @@ impl Shading {
     #[rustfmt::skip]
     pub(super) fn update(
         &mut self,
-        renderer: &Renderer,
+        queue: &wgpu::Queue,
         &RenderTime { nightness, .. }: &RenderTime,
     ) {
         if self.uploaded_nightness.replace(nightness) != Some(nightness) {
             let table = LightTable::new(nightness);
-            self.texture.write(renderer, bytemuck::cast_slice(table.as_slice()));
+            self.texture.write(queue, table.as_slice());
         }
     }
 }

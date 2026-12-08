@@ -26,11 +26,11 @@ impl Sender {
 #[derive(Debug, Error)]
 pub enum Reason {
     #[error("kicked: {0}")]
-    Kicked(KickReason),
+    Kicked(#[from] KickReason),
     #[error("server stopped responding")]
     ServerUnresponsive,
     #[error("connection closed")]
     Closed,
     #[error("connection error: {0}")]
-    Error(Box<dyn Error + Send>),
+    Error(#[source] Box<dyn Error + Send>),
 }

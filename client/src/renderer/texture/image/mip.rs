@@ -1,4 +1,4 @@
-use crate::renderer::{Renderer, post_process::blit::Blit, render_pass::color_pass};
+use crate::renderer::{post_process::blit::Blit, render_pass::color_pass};
 
 pub(super) struct Generator {
     sampler: wgpu::Sampler,
@@ -7,10 +7,7 @@ pub(super) struct Generator {
 }
 
 impl Generator {
-    pub(super) fn new(
-        renderer @ Renderer { device, .. }: &Renderer,
-        format: wgpu::TextureFormat,
-    ) -> Self {
+    pub(super) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             min_filter: wgpu::FilterMode::Linear,
             mag_filter: wgpu::FilterMode::Linear,
@@ -38,7 +35,7 @@ impl Generator {
             ],
         });
         let blit = Blit::builder()
-            .renderer(renderer)
+            .device(device)
             .input_bind_group_layout(&bind_group_layout)
             .format(format)
             .build();
@@ -51,11 +48,16 @@ impl Generator {
 
     pub(super) fn generate(
         &self,
-        Renderer { device, .. }: &Renderer,
+        device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         texture: &wgpu::Texture,
     ) {
-        let mut views = (0..texture.mip_level_count()).map(|level| {
+        let count = texture.mip_level_count();
+        if count < 2 {
+            return;
+        }
+
+        let mut views = (0..count).map(|level| {
             texture.create_view(&wgpu::TextureViewDescriptor {
                 base_mip_level: level,
                 mip_level_count: Some(1),

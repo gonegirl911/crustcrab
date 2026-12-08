@@ -5,8 +5,8 @@ mod frustum;
 use crate::{
     CONFIG,
     event::{self, Event},
-    renderer::{Renderer, buffer::MemoryState, surface::Surface, types::Float3, uniform::Uniform},
-    stopwatch::Stopwatch,
+    frame,
+    renderer::{memory, surface::Surface, types::Float3, uniform::Uniform},
 };
 use base::{flow::pacer::Pacer, position::Position3};
 use bytemuck::{Pod, Zeroable};
@@ -35,13 +35,13 @@ pub(super) struct Player {
 impl Player {
     const VIEW_REPORT_GAP: Duration = Duration::from_nanos(1000000000 / 60);
 
-    pub(super) fn new(renderer: &Renderer) -> Self {
+    pub(super) fn new(device: &wgpu::Device) -> Self {
         let view = View::new(Default::default(), Vector3::x());
         let projection = Projection::new(CONFIG.player.fovy, 0.0, 0.1, *ZFAR);
         let controller = Controller::new(CONFIG.player.sensitivity);
         let uniform = Uniform::new(
-            renderer,
-            MemoryState::UNINIT,
+            device,
+            memory::State::UNINIT,
             wgpu::ShaderStages::VERTEX_FRAGMENT,
         );
         Self {
@@ -88,15 +88,15 @@ impl Player {
 impl event::Handler for Player {
     type Context<'a> = (
         &'a Sender<player::Event>,
-        &'a Stopwatch,
-        &'a Renderer,
-        &'a Surface,
+        &'a frame::Time,
+        &'a wgpu::Queue,
+        &'a Surface<'a>,
     );
 
     fn handle(
         &mut self,
         event: &Event,
-        (player_tx, &Stopwatch { now, dt }, renderer, surface): Self::Context<'_>,
+        (player_tx, &frame::Time { now, dt, .. }, queue, surface): Self::Context<'_>,
     ) {
         self.controller.handle(event, ());
 
@@ -153,7 +153,7 @@ impl event::Handler for Player {
                     || surface.is_resized()
                 {
                     self.uniform.set(
-                        renderer,
+                        queue,
                         &UniformData::new(
                             self.projection.mat() * self.view.mat(),
                             self.view.origin.relative_to(self.anchor()),

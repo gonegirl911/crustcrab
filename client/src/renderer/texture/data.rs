@@ -1,40 +1,47 @@
-use crate::renderer::Renderer;
-use base::color::Rgba;
+use super::{Block, sampler_binding_type, texel_copy_buffer_layout};
+use crate::renderer::memory;
 use bon::bon;
 use bytemuck::Pod;
 use std::marker::PhantomData;
 use wgpu::{util::DeviceExt, wgt::TextureDataOrder};
 
-pub(crate) struct DataTexture<T: Texel> {
-    texture: wgpu::Texture,
+pub(crate) struct DataTexture<B: Block> {
+    raw: wgpu::Texture,
     pub(crate) mut(self) bind_group_layout: wgpu::BindGroupLayout,
     pub(crate) mut(self) bind_group: wgpu::BindGroup,
-    phantom: PhantomData<[T::Repr]>,
+    phantom: PhantomData<[B::Repr]>,
 }
 
 #[bon]
-impl<T: Texel> DataTexture<T> {
+impl<B: Block<Repr: Pod>> DataTexture<B> {
     #[builder]
-    pub(crate) fn new(
-        _renderer @ Renderer { device, queue, .. }: &Renderer,
+    pub(crate) fn new<'a>(
+        device: &'a wgpu::Device,
+        queue: &'a wgpu::Queue,
         size: wgpu::Extent3d,
         dimension: wgpu::TextureDimension,
-        data: Option<&[T::Repr]>,
+        #[builder(default)] state: memory::State<'a, [B::Repr]>,
         #[builder(default)] address_mode: wgpu::AddressMode,
         visibility: wgpu::ShaderStages,
         #[builder(default)] filterable: bool,
     ) -> Self {
+        let mut usage = wgpu::TextureUsages::TEXTURE_BINDING;
+        if !state.is_immutable() {
+            usage |= wgpu::TextureUsages::COPY_DST;
+        }
+
         let desc = wgpu::TextureDescriptor {
             label: None,
             size,
             mip_level_count: 1,
             sample_count: 1,
             dimension,
-            format: T::FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            format: B::FORMAT,
+            usage,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         };
-        let texture = if let Some(data) = data {
+        let texture = if let Some(data) = state.data() {
             device.create_texture_with_data(
                 queue,
                 &desc,
@@ -44,7 +51,9 @@ impl<T: Texel> DataTexture<T> {
         } else {
             device.create_texture(&desc)
         };
+
         let view = texture.create_view(&Default::default());
+
         let filter = if filterable {
             wgpu::FilterMode::Linear
         } else {
@@ -58,6 +67,8 @@ impl<T: Texel> DataTexture<T> {
             min_filter: filter,
             ..Default::default()
         });
+
+        let sample_type = B::sample_type(filterable);
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
@@ -65,9 +76,12 @@ impl<T: Texel> DataTexture<T> {
                     binding: 0,
                     visibility,
                     ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable },
+                        sample_type,
                         view_dimension: match dimension {
                             wgpu::TextureDimension::D1 => wgpu::TextureViewDimension::D1,
+                            wgpu::TextureDimension::D2 if size.depth_or_array_layers > 1 => {
+                                wgpu::TextureViewDimension::D2Array
+                            }
                             wgpu::TextureDimension::D2 => wgpu::TextureViewDimension::D2,
                             wgpu::TextureDimension::D3 => wgpu::TextureViewDimension::D3,
                         },
@@ -78,15 +92,12 @@ impl<T: Texel> DataTexture<T> {
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility,
-                    ty: wgpu::BindingType::Sampler(if filterable {
-                        wgpu::SamplerBindingType::Filtering
-                    } else {
-                        wgpu::SamplerBindingType::NonFiltering
-                    }),
+                    ty: wgpu::BindingType::Sampler(sampler_binding_type(sample_type)),
                     count: None,
                 },
             ],
         });
+
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &bind_group_layout,
@@ -101,63 +112,34 @@ impl<T: Texel> DataTexture<T> {
                 },
             ],
         });
+
         Self {
-            texture,
+            raw: texture,
             bind_group_layout,
             bind_group,
             phantom: PhantomData,
         }
     }
 
-    pub(crate) fn write(&self, Renderer { queue, .. }: &Renderer, data: &[T::Repr]) {
-        let block_size = T::FORMAT.block_copy_size(None).unwrap();
+    pub(crate) fn write(&self, queue: &wgpu::Queue, data: &[B::Repr]) {
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: &self.texture,
+                texture: &self.raw,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
             bytemuck::cast_slice(data),
-            wgpu::TexelCopyBufferLayout {
-                bytes_per_row: Some(block_size * self.width()),
-                rows_per_image: Some(self.height()),
-                ..Default::default()
-            },
-            self.texture.size(),
+            texel_copy_buffer_layout(&self.raw),
+            self.raw.size(),
         );
     }
 
     pub(crate) fn width(&self) -> u32 {
-        self.texture.width()
+        self.raw.width()
     }
 
     pub(crate) fn height(&self) -> u32 {
-        self.texture.height()
+        self.raw.height()
     }
-}
-
-pub(crate) impl(self) trait Texel {
-    type Repr: Pod;
-
-    const FORMAT: wgpu::TextureFormat;
-}
-
-macro_rules! define_texels {
-    ($($format:ident => $repr:ty),* $(,)?) => {
-        $(
-            pub(crate) struct $format;
-
-            impl Texel for $format {
-                type Repr = $repr;
-
-                const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::$format;
-            }
-        )*
-    };
-}
-
-define_texels! {
-    R8Unorm => u8,
-    Rgba16Unorm => Rgba<u16>,
 }

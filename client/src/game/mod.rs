@@ -11,11 +11,10 @@ mod world;
 
 use crate::{
     event::{self, Event},
+    frame,
     renderer::{
-        Renderer, post_process::PostProcessor, surface::Surface,
-        texture::screen::depth::DepthTexture,
+        post_process::PostProcessor, surface::Surface, texture::screen::depth::DepthTexture,
     },
-    stopwatch::Stopwatch,
 };
 use block_highlight::BlockHighlight;
 use clock::Clock;
@@ -29,8 +28,10 @@ use shading::Shading;
 use sky::Sky;
 
 pub(super) struct Game {
+    depth_texture: DepthTexture,
     post_processor: PostProcessor,
     output: Output,
+    shading: Shading,
     clock: Clock,
     player: Player,
     sky: Sky,
@@ -38,41 +39,46 @@ pub(super) struct Game {
     fog: Fog,
     highlight: BlockHighlight,
     gui: Gui,
-    depth_texture: DepthTexture,
-    shading: Shading,
 }
 
 impl Game {
-    pub(super) fn new(renderer: &Renderer, surface: &Surface) -> Self {
-        let post_processor = PostProcessor::new(renderer, surface);
-        let output = Output::new(renderer, surface, post_processor.bind_group_layout());
-        let depth_texture = DepthTexture::new(renderer, surface);
-        let shading = Shading::new(renderer);
+    pub(super) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        surface_config: &wgpu::SurfaceConfiguration,
+    ) -> Self {
+        let depth_texture = DepthTexture::new(device, surface_config);
+        let post_processor = PostProcessor::new(device, surface_config);
+        let output = Output::new(device, surface_config, post_processor.bind_group_layout());
+        let shading = Shading::new(device, queue);
         let clock = Default::default();
-        let player = Player::new(renderer);
-        let sky = Sky::new(renderer, &player.uniform.bind_group_layout);
+        let player = Player::new(device);
+        let sky = Sky::new(device, queue, &player.uniform.bind_group_layout);
         let clouds = cloud::Layer::new(
-            renderer,
+            device,
+            queue,
             &player.uniform.bind_group_layout,
             &shading.uniform.bind_group_layout,
             post_processor.bind_group_layout(),
         );
         let fog = Fog::new(
-            renderer,
-            surface,
+            device,
+            surface_config,
             &player.uniform.bind_group_layout,
             &sky.uniform.bind_group_layout,
             depth_texture.bind_group_layout(),
         );
         let highlight = BlockHighlight::new(
-            renderer,
+            device,
             &player.uniform.bind_group_layout,
             &shading.texture.bind_group_layout,
         );
-        let gui = Gui::new(renderer);
+        let gui = Gui::new(device, queue);
         Self {
+            depth_texture,
             post_processor,
             output,
+            shading,
             clock,
             player,
             sky,
@@ -80,25 +86,23 @@ impl Game {
             fog,
             highlight,
             gui,
-            depth_texture,
-            shading,
         }
     }
 
     #[rustfmt::skip]
     pub(super) fn draw(
         &mut self,
-        renderer: &Renderer,
+        queue: &wgpu::Queue,
         view: &wgpu::TextureView,
         encoder: &mut wgpu::CommandEncoder,
     ) {
         let time = self.clock.render_time();
         let camera = self.player.render_camera();
 
-        self.shading.update(renderer, &time);
+        self.shading.update(queue, &time);
 
         self.sky.draw(
-            renderer,
+            queue,
             self.post_processor.current_view(),
             encoder,
             &self.player.uniform.bind_group,
@@ -155,12 +159,8 @@ impl Game {
         );
 
         self.post_processor.tonemap(encoder);
-        self.post_processor.encode_srgb(encoder);
 
         self.gui.draw(self.post_processor.current_view(), encoder);
-
-        self.post_processor.dither(encoder);
-        self.post_processor.decode_srgb(encoder);
 
         self.output.draw(view, encoder, self.post_processor.current_bind_group());
     }
@@ -169,25 +169,26 @@ impl Game {
 impl event::Handler for Game {
     type Context<'a> = (
         &'a Sender<protocol::player::Event>,
-        &'a Stopwatch,
-        &'a Renderer,
-        &'a Surface,
+        &'a frame::Time,
+        &'a wgpu::Device,
+        &'a wgpu::Queue,
+        &'a Surface<'a>,
     );
 
     #[rustfmt::skip]
     fn handle(
         &mut self,
         event: &Event,
-        (player_tx, stopwatch, renderer, surface): Self::Context<'_>,
+        (player_tx, frame_time, device, queue, surface): Self::Context<'_>,
     ) {
-        self.post_processor.handle(event, (renderer, surface));
-        self.output.handle(event, (renderer, surface));
-        self.clock.handle(event, stopwatch);
-        self.player.handle(event, (player_tx, stopwatch, renderer, surface));
-        self.fog.handle(event, (renderer, surface));
+        self.depth_texture.handle(event, (device, surface));
+        self.post_processor.handle(event, (device, surface));
+        self.output.handle(event, (device, surface));
+        self.clock.handle(event, &frame_time);
+        self.player.handle(event, (player_tx, &frame_time, queue, surface));
+        self.fog.handle(event, (device, surface));
         self.highlight.handle(event, ());
-        self.gui.handle(event, (renderer, surface));
-        self.depth_texture.handle(event, (renderer, surface));
+        self.gui.handle(event, (queue, surface));
 
         if let Event::Control(control::Event::JoinFinished) = event {
             _ = player_tx.send(protocol::player::Event::JoinAcknowledged);

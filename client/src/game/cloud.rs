@@ -8,17 +8,15 @@ use super::{
 };
 use crate::{
     CONFIG,
+    asset::{IMAGES, SHADERS, image::Pixel},
     renderer::{
-        self, Immediates as _, Renderer, Vertex as _,
-        buffer::{MemoryState, index::IndexBuffer, vertex::VertexBuffer},
+        self, Immediates as _, Vertex as _,
+        buffer::{index::IndexBuffer, vertex::VertexBuffer},
+        memory,
         post_process::PostProcessor,
         render_pass::color_pass,
-        render_pipeline::{RenderPipeline, blender::Blender, read_wgsl},
-        texture::{
-            data::{DataTexture, R8Unorm},
-            image::load_rgba,
-            screen::depth::DepthTexture,
-        },
+        render_pipeline::{RenderPipeline, blender::Blender},
+        texture::{R8Unorm, data::DataTexture, screen::depth::DepthTexture},
         types::Float3,
     },
 };
@@ -30,7 +28,6 @@ use base::{
 use bytemuck::{Pod, Zeroable};
 use domain::game::world::chunk::Chunk;
 use enum_map::Enum;
-use image::Pixel;
 use nalgebra::{Point2, Point3, Vector2, point, vector};
 use serde::Deserialize;
 
@@ -45,43 +42,45 @@ pub(super) struct Layer {
 
 impl Layer {
     pub(super) fn new(
-        renderer: &Renderer,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
         player_uniform_bind_group_layout: &wgpu::BindGroupLayout,
         shading_uniform_bind_group_layout: &wgpu::BindGroupLayout,
         spare_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let vertex_buffer = VertexBuffer::new(
-            renderer,
-            MemoryState::Immutable(&Self::vertices().collect::<Vec<_>>()),
+            device,
+            memory::State::Immutable(&Self::vertices().collect::<Vec<_>>()),
         );
         let index_buffer = IndexBuffer::new(
-            renderer,
-            MemoryState::Immutable(&Self::indices().collect::<Vec<_>>()),
+            device,
+            memory::State::Immutable(&Self::indices().collect::<Vec<_>>()),
         );
         let instance_buffer = VertexBuffer::new(
-            renderer,
-            MemoryState::Immutable(&Self::instances().collect::<Vec<_>>()),
+            device,
+            memory::State::Immutable(&Self::instances().collect::<Vec<_>>()),
         );
-        let occupancy_image = load_rgba("client/assets/textures/clouds.png");
+        let occupancy_image = &IMAGES["clouds.png"];
         let occupancy_data = occupancy_image
             .pixels()
             .map(Pixel::alpha)
             .collect::<Vec<_>>();
         let occupancy = DataTexture::builder()
-            .renderer(renderer)
+            .device(device)
+            .queue(queue)
             .size(wgpu::Extent3d {
                 width: occupancy_image.width(),
                 height: occupancy_image.height(),
                 depth_or_array_layers: 1,
             })
             .dimension(wgpu::TextureDimension::D2)
-            .data(&occupancy_data)
+            .state(memory::State::Mutable(&occupancy_data))
             .address_mode(wgpu::AddressMode::Repeat)
             .visibility(wgpu::ShaderStages::VERTEX)
             .build();
         let render_pipeline = RenderPipeline::builder()
-            .renderer(renderer)
-            .shader_desc(read_wgsl("client/assets/shaders/cloud.wgsl"))
+            .device(device)
+            .shader_desc(SHADERS.descriptor("cloud"))
             .bind_group_layouts(&[
                 Some(player_uniform_bind_group_layout),
                 Some(shading_uniform_bind_group_layout),
@@ -101,7 +100,7 @@ impl Layer {
             })
             .format(PostProcessor::FORMAT)
             .build();
-        let blender = Blender::new(renderer, spare_bind_group_layout, PostProcessor::FORMAT);
+        let blender = Blender::new(device, spare_bind_group_layout, PostProcessor::FORMAT);
         Self {
             vertex_buffer,
             index_buffer,

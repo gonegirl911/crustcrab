@@ -1,9 +1,10 @@
 mod mip;
 
-use crate::renderer::Renderer;
+use super::{Block, sampler_binding_type, texel_copy_buffer_layout};
 use bon::bon;
-use image::RgbaImage;
-use std::{num::NonZero, path::Path};
+use bytemuck::Pod;
+use rustc_hash::FxHashMap;
+use std::{marker::PhantomData, num::NonZero, slice};
 
 pub(crate) struct ImageTexture {
     pub(crate) mut(self) bind_group_layout: wgpu::BindGroupLayout,
@@ -13,18 +14,31 @@ pub(crate) struct ImageTexture {
 #[bon]
 impl ImageTexture {
     #[builder]
-    pub(crate) fn new(
-        renderer @ Renderer { device, .. }: &Renderer,
-        image: &RgbaImage,
+    pub(crate) fn new<'a, B, C, D>(
+        device: &'a wgpu::Device,
+        queue: &'a wgpu::Queue,
+        data: D,
+        color_space: ColorSpace,
         #[builder(default = 1)] mip_level_count: u32,
-        is_srgb: bool,
         #[builder(default)] address_mode: wgpu::AddressMode,
-    ) -> Self {
-        let texture = Self::create_texture(renderer, image, mip_level_count, is_srgb);
-        ImageTextureArray::generate_mips(renderer, [&texture]);
+        #[builder(default)] filterable: bool,
+    ) -> Self
+    where
+        B: Block<Component: Pod>,
+        C: AsRef<[B::Component]>,
+        D: Into<ImageTextureData<B, C>>,
+    {
+        let format = color_space.format(B::FORMAT);
+        let texture = Self::create_texture(device, queue, data.into(), format, mip_level_count);
+        ImageTextureBindingArray::generate_mips(device, queue, slice::from_ref(&texture));
         let view = Self::create_view(&texture);
-        let sampler = Self::create_sampler(renderer, address_mode, mip_level_count);
-        let bind_group_layout = ImageTextureArray::create_bind_group_layout(renderer, None);
+        let sampler = Self::create_sampler(device, address_mode, filterable, mip_level_count);
+        let bind_group_layout = ImageTextureBindingArray::create_bind_group_layout::<B>(
+            device,
+            None,
+            mip_level_count,
+            filterable,
+        );
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &bind_group_layout,
@@ -45,13 +59,18 @@ impl ImageTexture {
         }
     }
 
-    fn create_texture(
-        Renderer { device, queue, .. }: &Renderer,
-        image: &RgbaImage,
+    fn create_texture<B: Block<Component: Pod>, C: AsRef<[B::Component]>>(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        ImageTextureData {
+            container,
+            width,
+            height,
+            ..
+        }: ImageTextureData<B, C>,
+        format: wgpu::TextureFormat,
         mip_level_count: u32,
-        is_srgb: bool,
     ) -> wgpu::Texture {
-        let (width, height) = image.dimensions();
         let size = wgpu::Extent3d {
             width,
             height,
@@ -69,13 +88,10 @@ impl ImageTexture {
             mip_level_count,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: if is_srgb {
-                wgpu::TextureFormat::Rgba8UnormSrgb
-            } else {
-                wgpu::TextureFormat::Rgba8Unorm
-            },
+            format,
             usage,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
 
         queue.write_texture(
@@ -85,11 +101,8 @@ impl ImageTexture {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            image,
-            wgpu::TexelCopyBufferLayout {
-                bytes_per_row: Some(4 * width),
-                ..Default::default()
-            },
+            bytemuck::cast_slice(container.as_ref()),
+            texel_copy_buffer_layout(&texture),
             size,
         );
 
@@ -101,13 +114,21 @@ impl ImageTexture {
     }
 
     fn create_sampler(
-        Renderer { device, .. }: &Renderer,
+        device: &wgpu::Device,
         address_mode: wgpu::AddressMode,
+        filterable: bool,
         mip_level_count: u32,
     ) -> wgpu::Sampler {
+        let filter = if filterable {
+            wgpu::FilterMode::Linear
+        } else {
+            wgpu::FilterMode::Nearest
+        };
         device.create_sampler(&wgpu::SamplerDescriptor {
             address_mode_u: address_mode,
             address_mode_v: address_mode,
+            mag_filter: filter,
+            min_filter: filter,
             mipmap_filter: if mip_level_count > 1 {
                 wgpu::MipmapFilterMode::Linear
             } else {
@@ -118,32 +139,47 @@ impl ImageTexture {
     }
 }
 
-pub(crate) struct ImageTextureArray {
+pub(crate) struct ImageTextureBindingArray {
     pub(crate) mut(self) bind_group_layout: wgpu::BindGroupLayout,
     pub(crate) mut(self) bind_group: wgpu::BindGroup,
 }
 
 #[bon]
-impl ImageTextureArray {
+impl ImageTextureBindingArray {
     #[builder]
-    pub(crate) fn new<'a, R: IntoIterator<Item = &'a RgbaImage>>(
-        renderer @ Renderer { device, .. }: &Renderer,
-        images: R,
+    pub(crate) fn new<'a, B, C, D>(
+        device: &'a wgpu::Device,
+        queue: &'a wgpu::Queue,
+        data: D,
+        color_space: ColorSpace,
         #[builder(default = 1)] mip_level_count: u32,
-        is_srgb: bool,
         #[builder(default)] address_mode: wgpu::AddressMode,
-    ) -> Self {
-        let textures = images
+        #[builder(default)] filterable: bool,
+    ) -> Self
+    where
+        B: Block<Component: Pod> + 'a,
+        C: AsRef<[B::Component]> + 'a,
+        D: IntoIterator<Item: Into<ImageTextureData<B, C>>>,
+    {
+        let format = color_space.format(B::FORMAT);
+        let textures = data
             .into_iter()
-            .map(|image| ImageTexture::create_texture(renderer, image, mip_level_count, is_srgb))
+            .map(|data| {
+                ImageTexture::create_texture(device, queue, data.into(), format, mip_level_count)
+            })
             .collect::<Vec<_>>();
-        Self::generate_mips(renderer, &textures);
+        let count = NonZero::new(textures.len() as u32).unwrap();
+
+        Self::generate_mips(device, queue, &textures);
+
         let views = textures
-            .iter()
-            .map(ImageTexture::create_view)
+            .into_iter()
+            .map(|texture| ImageTexture::create_view(&texture))
             .collect::<Vec<_>>();
-        let sampler = ImageTexture::create_sampler(renderer, address_mode, mip_level_count);
-        let bind_group_layout = Self::create_bind_group_layout(renderer, Some(views.len() as u32));
+        let sampler =
+            ImageTexture::create_sampler(device, address_mode, filterable, mip_level_count);
+        let bind_group_layout =
+            Self::create_bind_group_layout::<B>(device, Some(count), mip_level_count, filterable);
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &bind_group_layout,
@@ -166,25 +202,36 @@ impl ImageTextureArray {
         }
     }
 
-    fn generate_mips<'a, T>(renderer @ Renderer { device, queue, .. }: &Renderer, textures: T)
-    where
-        T: IntoIterator<Item = &'a wgpu::Texture>,
-    {
-        let mut textures = textures.into_iter().peekable();
-        let format = textures.peek().unwrap().format();
-        let generator = mip::Generator::new(renderer, format);
+    fn generate_mips(device: &wgpu::Device, queue: &wgpu::Queue, textures: &[wgpu::Texture]) {
+        let textures = textures
+            .iter()
+            .filter(|texture| texture.mip_level_count() > 1)
+            .fold(FxHashMap::<_, Vec<_>>::default(), |mut acc, texture| {
+                acc.entry(texture.format()).or_default().push(texture);
+                acc
+            });
+        if textures.is_empty() {
+            return;
+        }
 
         let mut encoder = device.create_command_encoder(&Default::default());
-        for texture in textures {
-            generator.generate(renderer, &mut encoder, texture);
+        for (format, textures) in textures {
+            let generator = mip::Generator::new(device, format);
+            for texture in textures {
+                generator.generate(device, &mut encoder, texture);
+            }
         }
         queue.submit([encoder.finish()]);
     }
 
-    fn create_bind_group_layout(
-        Renderer { device, .. }: &Renderer,
-        count: Option<u32>,
+    fn create_bind_group_layout<B: Block>(
+        device: &wgpu::Device,
+        count: Option<NonZero<u32>>,
+        mip_level_count: u32,
+        filterable: bool,
     ) -> wgpu::BindGroupLayout {
+        let filtering = filterable || mip_level_count > 1;
+        let sample_type = B::sample_type(filtering);
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
@@ -192,16 +239,16 @@ impl ImageTextureArray {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        sample_type,
                         view_dimension: wgpu::TextureViewDimension::D2,
                         multisampled: false,
                     },
-                    count: count.and_then(NonZero::new),
+                    count,
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    ty: wgpu::BindingType::Sampler(sampler_binding_type(sample_type)),
                     count: None,
                 },
             ],
@@ -209,9 +256,23 @@ impl ImageTextureArray {
     }
 }
 
-pub(crate) fn load_rgba<P: AsRef<Path>>(path: P) -> RgbaImage {
-    let path = path.as_ref();
-    image::open(path)
-        .unwrap_or_else(|e| panic!("failed to open {}: {e}", path.display()))
-        .into_rgba8()
+pub(crate) struct ImageTextureData<B, C> {
+    pub(crate) container: C,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) phantom: PhantomData<fn() -> B>,
+}
+
+pub(crate) enum ColorSpace {
+    Linear,
+    Srgb,
+}
+
+impl ColorSpace {
+    fn format(&self, format: wgpu::TextureFormat) -> wgpu::TextureFormat {
+        match self {
+            Self::Linear => format.remove_srgb_suffix(),
+            Self::Srgb => format.add_srgb_suffix(),
+        }
+    }
 }

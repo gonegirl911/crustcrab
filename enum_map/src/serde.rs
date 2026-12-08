@@ -17,7 +17,7 @@ where
         if deserializer.is_human_readable() {
             deserializer.deserialize_map(MapVisitor(PhantomData))
         } else {
-            unreachable!()
+            unimplemented!()
         }
     }
 }
@@ -41,7 +41,7 @@ where
         while let Some((variant, value)) = access.next_entry()? {
             if !builder.init(variant, value) {
                 return Err(de::Error::custom(format_args!(
-                    "duplicate variant \"{}\"",
+                    "duplicate variant `{}`",
                     SerializeDisplay(variant),
                 )));
             }
@@ -49,7 +49,7 @@ where
 
         builder.build().map_err(|builder| {
             de::Error::custom(format_args!(
-                "missing variants [\"{}\"]",
+                "missing variants [`{}`]",
                 MissingVariants(&builder.is_init),
             ))
         })
@@ -74,7 +74,7 @@ impl<E: Enum + Serialize> Display for MissingVariants<'_, E> {
             .enumerate()
             .try_for_each(|(i, (variant, _))| {
                 if i > 0 {
-                    write!(f, "\", \"")?;
+                    write!(f, "`, `")?;
                 }
                 write!(f, "{}", SerializeDisplay(variant))
             })

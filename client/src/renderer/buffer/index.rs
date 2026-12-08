@@ -1,17 +1,13 @@
-use super::{Buffer, MemoryState};
-use crate::renderer::Renderer;
+use super::Buffer;
+use crate::renderer::memory;
 use bytemuck::Pod;
 use std::ops::Deref;
 
 pub(crate) struct IndexBuffer<I>(Buffer<[I]>);
 
 impl<I: Pod> IndexBuffer<I> {
-    pub(crate) fn new(renderer: &Renderer, state: MemoryState<[I], usize>) -> Self {
-        Self(Buffer::<[_]>::new(
-            renderer,
-            state,
-            wgpu::BufferUsages::INDEX,
-        ))
+    pub(crate) fn new(device: &wgpu::Device, state: memory::State<[I], usize>) -> Self {
+        Self(Buffer::<[_]>::new(device, state, wgpu::BufferUsages::INDEX))
     }
 }
 

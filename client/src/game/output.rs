@@ -1,32 +1,20 @@
 use crate::{
     event,
-    renderer::{
-        Renderer,
-        post_process::blit::{self, Blit},
-        render_pass::color_pass,
-        surface::Surface,
-    },
+    renderer::{post_process::blit::Blit, render_pass::color_pass, surface::Surface},
 };
 
 pub(super) struct Output(Blit);
 
 impl Output {
     pub(super) fn new(
-        renderer: &Renderer,
-        surface: &Surface,
+        device: &wgpu::Device,
+        &wgpu::SurfaceConfiguration { format, .. }: &wgpu::SurfaceConfiguration,
         input_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
-        let format = surface.config.format;
-        let operation = if format.is_srgb() {
-            blit::Operation::Copy
-        } else {
-            blit::Operation::EncodeSrgb
-        };
         Self(
             Blit::builder()
-                .renderer(renderer)
+                .device(device)
                 .input_bind_group_layout(input_bind_group_layout)
-                .operation(operation)
                 .format(format)
                 .build(),
         )
@@ -46,11 +34,11 @@ impl Output {
 }
 
 impl event::Handler for Output {
-    type Context<'a> = (&'a Renderer, &'a Surface);
+    type Context<'a> = (&'a wgpu::Device, &'a Surface<'a>);
 
-    fn handle(&mut self, _: &event::Event, (renderer, surface): Self::Context<'_>) {
+    fn handle(&mut self, _: &event::Event, (device, surface): Self::Context<'_>) {
         if surface.is_reformatted() {
-            *self = Self::new(renderer, surface, &self.0.get_bind_group_layout(0));
+            *self = Self::new(device, &surface.config, &self.0.get_bind_group_layout(0));
         }
     }
 }

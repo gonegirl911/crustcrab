@@ -1,11 +1,12 @@
 use crate::{
     CONFIG,
+    asset::{IMAGES, SHADERS},
     game::clock::RenderTime,
     renderer::{
-        self, Immediates as _, Renderer,
+        self, Immediates as _,
         post_process::PostProcessor,
-        render_pipeline::{RenderPipeline, read_wgsl},
-        texture::image::{ImageTextureArray, load_rgba},
+        render_pipeline::RenderPipeline,
+        texture::image::{ColorSpace, ImageTextureBindingArray},
         types::Float3,
     },
 };
@@ -15,27 +16,26 @@ use nalgebra::Vector3;
 use serde::Deserialize;
 
 pub(super) struct Set {
-    textures: ImageTextureArray,
+    textures: ImageTextureBindingArray,
     render_pipeline: RenderPipeline,
 }
 
 impl Set {
     pub(super) fn new(
-        renderer: &Renderer,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
         player_uniform_bind_group_layout: &wgpu::BindGroupLayout,
         sky_uniform_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
-        let textures = ImageTextureArray::builder()
-            .renderer(renderer)
-            .images([
-                &load_rgba("client/assets/textures/sky/sun.png"),
-                &load_rgba("client/assets/textures/sky/moon.png"),
-            ])
-            .is_srgb(true)
+        let textures = ImageTextureBindingArray::builder()
+            .device(device)
+            .queue(queue)
+            .data([&IMAGES["sky/sun.png"], &IMAGES["sky/moon.png"]])
+            .color_space(ColorSpace::Srgb)
             .build();
         let render_pipeline = RenderPipeline::builder()
-            .renderer(renderer)
-            .shader_desc(read_wgsl("client/assets/shaders/object.wgsl"))
+            .device(device)
+            .shader_desc(SHADERS.descriptor("object"))
             .bind_group_layouts(&[
                 Some(player_uniform_bind_group_layout),
                 Some(sky_uniform_bind_group_layout),

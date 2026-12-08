@@ -1,32 +1,33 @@
 use super::definition::TEX_PATHS;
-use crate::renderer::{
-    Renderer,
-    texture::image::{ImageTextureArray, load_rgba},
+use crate::{
+    asset::IMAGES,
+    renderer::texture::image::{ColorSpace, ImageTextureBindingArray},
 };
 use std::ops::Deref;
 
-struct Array(ImageTextureArray);
+struct BindingArray(ImageTextureBindingArray);
 
-impl Array {
-    fn new(renderer: &Renderer) -> Self {
-        let images = TEX_PATHS
+impl BindingArray {
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let data = TEX_PATHS
             .iter()
-            .map(|path| load_rgba(format!("client/assets/textures/blocks/{path}")))
+            .map(|path| &IMAGES[format!("blocks/{path}")])
             .collect::<Vec<_>>();
         Self(
-            ImageTextureArray::builder()
-                .renderer(renderer)
-                .images(&images)
+            ImageTextureBindingArray::builder()
+                .device(device)
+                .queue(queue)
+                .data(data)
+                .color_space(ColorSpace::Srgb)
                 .mip_level_count(4)
-                .is_srgb(true)
                 .address_mode(wgpu::AddressMode::Repeat)
                 .build(),
         )
     }
 }
 
-impl Deref for Array {
-    type Target = ImageTextureArray;
+impl Deref for BindingArray {
+    type Target = ImageTextureBindingArray;
 
     fn deref(&self) -> &Self::Target {
         &self.0

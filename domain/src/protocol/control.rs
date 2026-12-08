@@ -33,9 +33,7 @@ pub enum Event {
     KeepAlive {
         tag: u64,
     },
-    Kicked {
-        reason: KickReason,
-    },
+    Kicked(KickReason),
 }
 
 #[derive(Debug, Error, Serialize, Deserialize)]

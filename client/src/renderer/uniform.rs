@@ -1,7 +1,4 @@
-use super::{
-    Renderer,
-    buffer::{MemoryState, uniform::UniformBuffer},
-};
+use super::{buffer::uniform::UniformBuffer, memory};
 use bytemuck::Pod;
 
 pub(crate) struct Uniform<T> {
@@ -12,11 +9,11 @@ pub(crate) struct Uniform<T> {
 
 impl<T: Pod> Uniform<T> {
     pub(crate) fn new(
-        renderer @ Renderer { device, .. }: &Renderer,
-        state: MemoryState<T>,
+        device: &wgpu::Device,
+        state: memory::State<T>,
         visibility: wgpu::ShaderStages,
     ) -> Self {
-        let buffer = UniformBuffer::new(renderer, state);
+        let buffer = UniformBuffer::new(device, state);
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -45,7 +42,7 @@ impl<T: Pod> Uniform<T> {
         }
     }
 
-    pub(crate) fn set(&self, renderer: &Renderer, value: &T) {
-        self.buffer.set(renderer, value);
+    pub(crate) fn set(&self, queue: &wgpu::Queue, value: &T) {
+        self.buffer.set(queue, value);
     }
 }

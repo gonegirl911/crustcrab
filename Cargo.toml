@@ -20,45 +20,46 @@ needless_bool = "allow"
 
 [workspace.dependencies]
 base = { path = "base" }
-bitfield = "0.20.0"
+bitfield = "0.21.0"
 bitflags = "2.13.2"
 bitvec = { version = "1.1.1", default-features = false }
 bon = "3.10.3"
 bytemuck = "1.25.2"
-clap = "4.6.7"
+clap = "4.6.10"
 client = { path = "client" }
 compact_str = "0.10.0"
 crossbeam-channel = "0.5.17"
 domain = { path = "domain" }
 enum_derive = { path = "enum_map/enum_derive" }
 enum_map = { path = "enum_map" }
-env_logger = "0.11.11"
+env_logger = "0.11.12"
 generic-array = "1.4.5"
 hashlink = "0.12.2"
 image = { version = "0.25.10", default-features = false }
 indexmap = "2.14.2"
 libc = "0.2.191"
-log = "0.4.34"
+log = "0.4.35"
 nalgebra = "0.35.0"
-pollster = "1.0.1"
-postcard = { version = "1.1.3", default-features = false }
+pollster = "1.0.3"
+postcard = { version = "1.2.0", default-features = false }
 proc-macro-crate = "3.5.0"
 proc-macro2 = "1.0.107"
 quote = "1.0.47"
-rand = { version = "0.10.3", default-features = false }
+rand = { version = "0.10.4", default-features = false }
 rayon = "1.12.0"
 rustc-hash = "2.1.3"
 serde = "1.0.229"
 server = { path = "server" }
-syn = "3.0.9"
+syn = "3.0.10"
 thiserror = "2.0.21"
-toml = { version = "1.1.8", default-features = false }
-uuid = "1.29.0"
-walkdir = "2.5.0"
-wgpu = "30.0.1"
-windows-sys = "0.61.2"
-winit = "0.31.0-beta.3"
-zstd = { version = "0.14.3", default-features = false }
+toml = { version = "1.2.3", default-features = false }
+uuid = "1.29.3"
+walkdir = "3.0.0"
+wesl = { version = "0.6.0" }
+wgpu = "31.0.1"
+windows-sys = "0.101.0"
+winit = "0.31.0-beta.4"
+zstd = { version = "0.14.5", default-features = false }
 
 [package]
 name = "crustcrab"
@@ -66,7 +67,9 @@ edition = "2024"
 
 [dependencies]
 base = { workspace = true }
+clap = { workspace = true, features = ["derive"] }
 client = { workspace = true }
 crossbeam-channel = { workspace = true }
+domain = { workspace = true }
 env_logger = { workspace = true }
 server = { workspace = true }

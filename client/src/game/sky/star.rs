@@ -1,11 +1,10 @@
 use crate::{
     CONFIG,
+    asset::SHADERS,
     game::clock::RenderTime,
     renderer::{
-        self, Immediates as _, Renderer, Vertex as _,
-        buffer::{MemoryState, vertex::VertexBuffer},
-        post_process::PostProcessor,
-        render_pipeline::{RenderPipeline, read_wgsl},
+        self, Immediates as _, Vertex as _, buffer::vertex::VertexBuffer, memory,
+        post_process::PostProcessor, render_pipeline::RenderPipeline,
     },
 };
 use base::math::interpolation::ramp;
@@ -20,22 +19,22 @@ use serde::Deserialize;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 pub(super) struct Dome {
-    instance_buffer: VertexBuffer<Instance>,
+    instance_buffer: Option<VertexBuffer<Instance>>,
     render_pipeline: RenderPipeline,
 }
 
 impl Dome {
     pub(super) fn new(
-        renderer: &Renderer,
+        device: &wgpu::Device,
         player_uniform_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
-        let instance_buffer = VertexBuffer::new(
-            renderer,
-            MemoryState::Immutable(&Self::instances().collect::<Vec<_>>()),
+        let instance_buffer = VertexBuffer::try_new(
+            device,
+            memory::State::Immutable(&Self::instances().collect::<Vec<_>>()),
         );
         let render_pipeline = RenderPipeline::builder()
-            .renderer(renderer)
-            .shader_desc(read_wgsl("client/assets/shaders/star.wgsl"))
+            .device(device)
+            .shader_desc(SHADERS.descriptor("star"))
             .bind_group_layouts(&[Some(player_uniform_bind_group_layout)])
             .immediate_size(Immediates::SIZE)
             .buffers(&[Some(Instance::desc())])
@@ -55,6 +54,10 @@ impl Dome {
         player_uniform_bind_group: &wgpu::BindGroup,
         time: &RenderTime,
     ) {
+        let Some(instance_buffer) = self.instance_buffer.as_ref() else {
+            return;
+        };
+
         let imm = Immediates::new(time);
         if imm.opacity == 0.0 {
             return;
@@ -62,8 +65,8 @@ impl Dome {
 
         self.render_pipeline.bind(render_pass, [player_uniform_bind_group]);
         imm.set(render_pass);
-        render_pass.set_vertex_buffer(0, self.instance_buffer.slice(..));
-        render_pass.draw(0..6, 0..self.instance_buffer.len());
+        render_pass.set_vertex_buffer(0, instance_buffer.slice(..));
+        render_pass.draw(0..6, 0..instance_buffer.len());
     }
 
     fn instances() -> impl Iterator<Item = Instance> {

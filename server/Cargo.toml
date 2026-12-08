@@ -7,10 +7,8 @@ workspace = true
 
 [dependencies]
 base = { workspace = true }
-clap = { workspace = true, features = ["derive"] }
 crossbeam-channel = { workspace = true }
 domain = { workspace = true }
 enum_map = { workspace = true }
-env_logger = { workspace = true }
-log = { workspace = true }
+thiserror = { workspace = true }
 uuid = { workspace = true }

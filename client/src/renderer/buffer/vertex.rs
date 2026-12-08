@@ -1,8 +1,8 @@
 use super::{
-    Buffer, MemoryState,
+    Buffer,
     index::{Index, IndexBuffer},
 };
-use crate::renderer::Renderer;
+use crate::renderer::memory;
 use bytemuck::Pod;
 use std::ops::Deref;
 
@@ -33,12 +33,20 @@ impl<V> VertexBuffer<V> {
 }
 
 impl<V: Pod> VertexBuffer<V> {
-    pub(crate) fn new(renderer: &Renderer, state: MemoryState<[V], usize>) -> Self {
+    pub(crate) fn new(device: &wgpu::Device, state: memory::State<[V], usize>) -> Self {
         Self(Buffer::<[_]>::new(
-            renderer,
+            device,
             state,
             wgpu::BufferUsages::VERTEX,
         ))
+    }
+
+    pub(crate) fn try_new(device: &wgpu::Device, state: memory::State<[V], usize>) -> Option<Self> {
+        Some(Self(Buffer::<[_]>::try_new(
+            device,
+            state,
+            wgpu::BufferUsages::VERTEX,
+        )?))
     }
 }
 

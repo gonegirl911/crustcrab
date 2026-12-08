@@ -1,21 +1,20 @@
-use crate::renderer::{
-    Renderer,
-    post_process::PostProcessor,
-    render_pipeline::{RenderPipeline, read_wgsl},
+use crate::{
+    asset::SHADERS,
+    renderer::{post_process::PostProcessor, render_pipeline::RenderPipeline},
 };
 
 pub(super) struct Atmosphere(RenderPipeline);
 
 impl Atmosphere {
     pub(super) fn new(
-        renderer: &Renderer,
+        device: &wgpu::Device,
         player_uniform_bind_group_layout: &wgpu::BindGroupLayout,
         sky_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         Self(
             RenderPipeline::builder()
-                .renderer(renderer)
-                .shader_desc(read_wgsl("client/assets/shaders/atmosphere.wgsl"))
+                .device(device)
+                .shader_desc(SHADERS.descriptor("atmosphere"))
                 .bind_group_layouts(&[
                     Some(player_uniform_bind_group_layout),
                     Some(sky_bind_group_layout),

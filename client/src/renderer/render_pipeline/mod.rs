@@ -1,8 +1,6 @@
 pub(crate) mod blender;
 
-use super::Renderer;
 use bon::bon;
-use std::{fs, path::Path};
 
 pub(crate) struct RenderPipeline(wgpu::RenderPipeline);
 
@@ -10,14 +8,13 @@ pub(crate) struct RenderPipeline(wgpu::RenderPipeline);
 impl RenderPipeline {
     #[builder]
     pub(crate) fn new<'a>(
-        _renderer @ Renderer { device, .. }: &'a Renderer,
+        device: &'a wgpu::Device,
         shader_desc: wgpu::ShaderModuleDescriptor<'a>,
         #[builder(default)] bind_group_layouts: &'a [Option<&'a wgpu::BindGroupLayout>],
         #[builder(default)] immediate_size: u32,
         #[builder(default)] buffers: &'a [Option<wgpu::VertexBufferLayout<'a>>],
         cull_mode: Option<wgpu::Face>,
         depth_stencil: Option<wgpu::DepthStencilState>,
-        fragment_entry_point: Option<&'a str>,
         format: wgpu::TextureFormat,
         blend: Option<wgpu::BlendState>,
     ) -> Self {
@@ -44,7 +41,7 @@ impl RenderPipeline {
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: fragment_entry_point,
+                entry_point: None,
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
@@ -70,15 +67,5 @@ impl RenderPipeline {
 
     pub(crate) fn get_bind_group_layout(&self, index: u32) -> wgpu::BindGroupLayout {
         self.0.get_bind_group_layout(index)
-    }
-}
-
-pub(crate) fn read_wgsl<P: AsRef<Path>>(path: P) -> wgpu::ShaderModuleDescriptor<'static> {
-    let path = path.as_ref();
-    let contents = fs::read_to_string(path)
-        .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()));
-    wgpu::ShaderModuleDescriptor {
-        label: None,
-        source: wgpu::ShaderSource::Wgsl(contents.into()),
     }
 }

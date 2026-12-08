@@ -1,9 +1,11 @@
 use super::model;
-use base::{collections::indexmap::FxIndexSet, toml};
+use crate::asset;
+use base::collections::indexmap::FxIndexSet;
+use compact_str::CompactString;
 use enum_map::Enum;
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
-use std::{fs, sync::LazyLock};
+use std::sync::LazyLock;
 
 pub(super) struct Definition {
     model_index: u8,
@@ -36,7 +38,7 @@ impl From<Config<'_>> for Definition {
 }
 
 #[derive(Clone, Deserialize)]
-pub(super) struct Config<'a> {
+struct Config<'a> {
     #[serde(rename = "model")]
     model_name: Option<&'a str>,
     #[serde(rename = "texture")]
@@ -51,6 +53,14 @@ enum RenderLayer {
     Cutout,
     Blended,
 }
+
+pub(super) static DEFINITIONS: LazyLock<FxHashMap<CompactString, Definition>> =
+    LazyLock::new(|| {
+        CONFIGS
+            .iter()
+            .map(|(name, config)| (name.clone(), config.clone().into()))
+            .collect()
+    });
 
 pub(super) static TEX_PATHS: LazyLock<FxIndexSet<&str>> = LazyLock::new(|| {
     let paths = CONFIGS
@@ -68,10 +78,9 @@ pub(super) static TEX_PATHS: LazyLock<FxIndexSet<&str>> = LazyLock::new(|| {
     paths
 });
 
-pub(super) static CONFIGS: LazyLock<FxHashMap<&str, Config>> = LazyLock::new(|| {
-    let path = "client/assets/config/blocks.toml";
-    let contents =
-        fs::read_to_string(path).unwrap_or_else(|e| panic!("failed to read {path}: {e}"));
-    let leaked_contents = Box::leak(contents.into_boxed_str());
-    toml::from_str(leaked_contents).unwrap_or_else(|e| panic!("failed to deserialize {path}: {e}"))
+static CONFIGS: LazyLock<FxHashMap<CompactString, Config>> = LazyLock::new(|| {
+    asset::CONFIGS["blocks.toml"]
+        .clone()
+        .try_into()
+        .unwrap_or_else(|e| panic!("interpret block config: {e}"))
 });

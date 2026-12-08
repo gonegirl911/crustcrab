@@ -28,7 +28,7 @@ impl<I, O, K> JobPool<I, O, K> {
                 _ = demote();
             })
             .build()
-            .unwrap();
+            .unwrap_or_else(|e| panic!("build rayon thread pool: {e}"));
         let (out_tx, out_rx) = crossbeam_channel::unbounded();
         Self {
             inner: Arc::new(Inner {

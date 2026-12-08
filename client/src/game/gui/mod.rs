@@ -3,7 +3,7 @@ mod crosshair;
 use crate::{
     CONFIG,
     event::{self, Event},
-    renderer::{Renderer, surface::Surface},
+    renderer::{render_pass::color_pass, surface::Surface},
 };
 use crosshair::Crosshair;
 use nalgebra::{Matrix4, Vector2, vector};
@@ -14,31 +14,20 @@ pub(super) struct Gui {
 }
 
 impl Gui {
-    pub(super) fn new(renderer: &Renderer) -> Self {
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         Self {
-            crosshair: Crosshair::new(renderer),
+            crosshair: Crosshair::new(device, queue),
         }
     }
 
     pub(super) fn draw(&self, view: &wgpu::TextureView, encoder: &mut wgpu::CommandEncoder) {
-        let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
+        let mut render_pass = color_pass(view, encoder, wgpu::LoadOp::Load);
         self.crosshair.draw(&mut render_pass);
     }
 
-    fn unit(surface: &Surface) -> Vector2<f32> {
-        let surface_width = surface.config.width as f32;
-        let surface_height = surface.config.height as f32;
+    fn unit(surface_config: &wgpu::SurfaceConfiguration) -> Vector2<f32> {
+        let surface_width = surface_config.width as f32;
+        let surface_height = surface_config.height as f32;
         let size = (surface_height * CONFIG.gui.base_unit).max(CONFIG.gui.min_size);
         vector![size / surface_width, size / surface_height]
     }
@@ -52,10 +41,10 @@ impl Gui {
 }
 
 impl event::Handler for Gui {
-    type Context<'a> = (&'a Renderer, &'a Surface);
+    type Context<'a> = (&'a wgpu::Queue, &'a Surface<'a>);
 
-    fn handle(&mut self, event: &Event, (renderer, surface): Self::Context<'_>) {
-        self.crosshair.handle(event, (renderer, surface));
+    fn handle(&mut self, event: &Event, (queue, surface): Self::Context<'_>) {
+        self.crosshair.handle(event, (queue, surface));
     }
 }
 

@@ -1,12 +1,9 @@
 use crate::{
+    asset::SHADERS,
     event::{self, Event},
     renderer::{
-        Renderer,
-        post_process::PostProcessor,
-        render_pass::color_pass,
-        render_pipeline::{RenderPipeline, read_wgsl},
-        surface::Surface,
-        texture::screen::ScreenTexture,
+        post_process::PostProcessor, render_pass::color_pass, render_pipeline::RenderPipeline,
+        surface::Surface, texture::screen::ScreenTexture,
     },
 };
 
@@ -17,16 +14,16 @@ pub(super) struct Fog {
 
 impl Fog {
     pub(super) fn new(
-        renderer: &Renderer,
-        surface: &Surface,
+        device: &wgpu::Device,
+        surface_config: &wgpu::SurfaceConfiguration,
         player_uniform_bind_group_layout: &wgpu::BindGroupLayout,
         sky_uniform_bind_group_layout: &wgpu::BindGroupLayout,
         depth_texture_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
-        let texture = ScreenTexture::new(renderer, surface, PostProcessor::FORMAT);
+        let texture = ScreenTexture::new(device, surface_config, PostProcessor::FORMAT);
         let render_pipeline = RenderPipeline::builder()
-            .renderer(renderer)
-            .shader_desc(read_wgsl("client/assets/shaders/fog.wgsl"))
+            .device(device)
+            .shader_desc(SHADERS.descriptor("fog"))
             .bind_group_layouts(&[
                 Some(player_uniform_bind_group_layout),
                 Some(sky_uniform_bind_group_layout),
@@ -65,9 +62,9 @@ impl Fog {
 }
 
 impl event::Handler for Fog {
-    type Context<'a> = (&'a Renderer, &'a Surface);
+    type Context<'a> = (&'a wgpu::Device, &'a Surface<'a>);
 
-    fn handle(&mut self, event: &Event, (renderer, surface): Self::Context<'_>) {
-        self.texture.handle(event, (renderer, surface));
+    fn handle(&mut self, event: &Event, (device, surface): Self::Context<'_>) {
+        self.texture.handle(event, (device, surface));
     }
 }

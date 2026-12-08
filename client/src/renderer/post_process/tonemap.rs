@@ -1,20 +1,17 @@
-use crate::renderer::{
-    Renderer,
-    render_pipeline::{RenderPipeline, read_wgsl},
-};
+use crate::{asset::SHADERS, renderer::render_pipeline::RenderPipeline};
 
 pub(in crate::renderer) struct Tonemap(RenderPipeline);
 
 impl Tonemap {
     pub(in crate::renderer) fn new(
-        renderer: &Renderer,
+        device: &wgpu::Device,
         input_bind_group_layout: &wgpu::BindGroupLayout,
         format: wgpu::TextureFormat,
     ) -> Self {
         Self(
             RenderPipeline::builder()
-                .renderer(renderer)
-                .shader_desc(read_wgsl("client/assets/shaders/tonemap.wgsl"))
+                .device(device)
+                .shader_desc(SHADERS.descriptor("tonemap"))
                 .bind_group_layouts(&[Some(input_bind_group_layout)])
                 .format(format)
                 .build(),

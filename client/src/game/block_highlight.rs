@@ -1,11 +1,13 @@
 use super::player::RenderCamera;
 use crate::{
+    asset::SHADERS,
     event::{self, Event},
     renderer::{
-        self, Immediates as _, Renderer, Vertex as _,
-        buffer::{MemoryState, index::IndexBuffer, vertex::VertexBuffer},
+        self, Immediates as _, Vertex as _,
+        buffer::{index::IndexBuffer, vertex::VertexBuffer},
+        memory,
         post_process::PostProcessor,
-        render_pipeline::{RenderPipeline, read_wgsl},
+        render_pipeline::RenderPipeline,
         texture::screen::depth::DepthTexture,
     },
 };
@@ -23,19 +25,19 @@ pub(super) struct BlockHighlight {
 
 impl BlockHighlight {
     pub(super) fn new(
-        renderer: &Renderer,
+        device: &wgpu::Device,
         player_uniform_bind_group_layout: &wgpu::BindGroupLayout,
         shading_texture_bind_group_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         Self {
             vertex_buffer: VertexBuffer::new(
-                renderer,
-                MemoryState::Immutable(&POINTS.map(Vertex::new)),
+                device,
+                memory::State::Immutable(&POINTS.map(Vertex::new)),
             ),
-            index_buffer: IndexBuffer::new(renderer, MemoryState::Immutable(&INDICES)),
+            index_buffer: IndexBuffer::new(device, memory::State::Immutable(&INDICES)),
             render_pipeline: RenderPipeline::builder()
-                .renderer(renderer)
-                .shader_desc(read_wgsl("client/assets/shaders/highlight.wgsl"))
+                .device(device)
+                .shader_desc(SHADERS.descriptor("highlight"))
                 .bind_group_layouts(&[
                     Some(player_uniform_bind_group_layout),
                     Some(shading_texture_bind_group_layout),

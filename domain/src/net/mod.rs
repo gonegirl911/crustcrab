@@ -1,5 +1,5 @@
 pub mod attach;
-pub mod codec;
+pub mod frame;
 
 use std::time::Duration;
 

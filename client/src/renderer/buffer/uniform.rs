@@ -1,17 +1,13 @@
-use super::{Buffer, MemoryState};
-use crate::renderer::Renderer;
+use super::Buffer;
+use crate::renderer::memory;
 use bytemuck::Pod;
 use std::ops::Deref;
 
 pub(in crate::renderer) struct UniformBuffer<T>(Buffer<T>);
 
 impl<T: Pod> UniformBuffer<T> {
-    pub fn new(renderer: &Renderer, state: MemoryState<T>) -> Self {
-        Self(Buffer::<T>::new(
-            renderer,
-            state,
-            wgpu::BufferUsages::UNIFORM,
-        ))
+    pub fn new(device: &wgpu::Device, state: memory::State<T>) -> Self {
+        Self(Buffer::<T>::new(device, state, wgpu::BufferUsages::UNIFORM))
     }
 }
 

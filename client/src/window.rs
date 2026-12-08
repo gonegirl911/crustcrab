@@ -1,10 +1,10 @@
 use super::event::Event;
 use crate::event;
-use log::warn;
+use base::log::warn;
 use std::{num::NonZero, sync::Arc};
+use thiserror::Error;
 use winit::{
-    dpi::PhysicalSize,
-    error::RequestError,
+    error::{CreateWindowError, RequestError},
     event::{ButtonSource, ElementState, KeyEvent, MouseButton, WindowEvent},
     event_loop::ActiveEventLoop,
     keyboard::{KeyCode, PhysicalKey},
@@ -13,18 +13,16 @@ use winit::{
 
 pub(super) struct Window {
     pub(super) mut(self) raw: Arc<dyn winit::window::Window>,
-    is_occluded: bool,
+    pub(super) mut(self) is_occluded: bool,
 }
 
 impl Window {
-    pub(super) fn new(event_loop: &dyn ActiveEventLoop) -> Self {
-        Self {
-            raw: event_loop
-                .create_window(WindowAttributes::default().with_title("Crustcrab"))
-                .expect("window should be creatable")
-                .into(),
+    pub(super) fn new(event_loop: &dyn ActiveEventLoop) -> Result<Self, Error> {
+        let raw = event_loop.create_window(WindowAttributes::default().with_title("Crustcrab"))?;
+        Ok(Self {
+            raw: raw.into(),
             is_occluded: false,
-        }
+        })
     }
 
     fn grab_cursor(&self) -> Result<(), RequestError> {
@@ -38,11 +36,6 @@ impl Window {
     fn ungrab_cursor(&self) {
         self.raw.set_cursor_grab(CursorGrabMode::None).unwrap();
         self.raw.set_cursor_visible(true);
-    }
-
-    pub(super) fn is_visible(&self) -> bool {
-        let PhysicalSize { width, height } = self.raw.surface_size();
-        !self.is_occluded && width != 0 && height != 0
     }
 
     pub(super) fn refresh_rate_millihertz(&self) -> Option<NonZero<u32>> {
@@ -65,7 +58,7 @@ impl event::Handler for Window {
                     ..
                 } => {
                     if let Err(e) = self.grab_cursor() {
-                        warn!("cursor grab failed: {e}");
+                        warn!("cursor grab: {e}");
                     }
                 }
                 WindowEvent::KeyboardInput {
@@ -86,4 +79,10 @@ impl event::Handler for Window {
             }
         }
     }
+}
+
+#[derive(Debug, Error)]
+pub(super) enum Error {
+    #[error("create winit window: {0}")]
+    Create(#[from] CreateWindowError),
 }

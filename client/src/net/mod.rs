@@ -1,39 +1,49 @@
 pub mod disconnect;
 
+use base::log::{error, info, warn};
 use crossbeam_channel::{Receiver, Sender};
 use domain::{
-    net::{KEEP_ALIVE_TIMEOUT, attach, codec},
+    net::{KEEP_ALIVE_TIMEOUT, attach, frame},
     protocol::{chunk, control, player},
 };
-use log::{error, info, warn};
 use std::{
     io::{self, BufReader, BufWriter},
+    mem::DropGuard,
     net::SocketAddr,
     sync::Arc,
     thread,
     time::Duration,
 };
+use thiserror::Error;
 use winit::event_loop::EventLoopProxy;
 
 pub fn connect(
     event_addr: SocketAddr,
     chunk_addr: SocketAddr,
     proxy: EventLoopProxy,
-) -> (
-    Sender<player::Event>,
-    Receiver<control::Event>,
-    Receiver<chunk::Event>,
-    Receiver<disconnect::Reason>,
-) {
-    let [event_stream, chunk_stream] = attach::connect([event_addr, chunk_addr]);
+) -> Result<Connection, Error> {
+    let (token, [event_stream, chunk_stream]) = attach::connect([event_addr, chunk_addr])?;
     let event_stream = Arc::new(event_stream);
     let chunk_stream = Arc::new(chunk_stream);
 
-    if let Err(e) = event_stream.set_read_timeout(Some(READ_TIMEOUT)) {
-        warn!("[{event_addr}] set read timeout: {e}");
+    let setup_guard = DropGuard::new((), |()| info!("[{token}] aborting connection setup"));
+
+    if let Err(e) = event_stream.set_read_timeout(Some(KEEP_ALIVE_TIMEOUT)) {
+        error!("[{event_addr}] set read timeout: {e}");
+        return Err(Error::Setup { source: e });
     }
     if let Err(e) = event_stream.set_write_timeout(Some(WRITE_TIMEOUT)) {
-        warn!("[{event_addr}] set write timeout: {e}");
+        error!("[{event_addr}] set write timeout: {e}");
+        return Err(Error::Setup { source: e });
+    }
+
+    DropGuard::dismiss(setup_guard);
+
+    if let Err(e) = event_stream.set_nodelay(true) {
+        warn!("[{event_addr}] disable Nagle algorithm: {e}");
+    }
+    if let Err(e) = chunk_stream.set_nodelay(true) {
+        warn!("[{chunk_addr}] disable Nagle algorithm: {e}");
     }
 
     let (player_tx, player_rx) = crossbeam_channel::unbounded();
@@ -47,12 +57,12 @@ pub fn connect(
             let mut player_writer = BufWriter::new(&*event_stream);
             let mut buf = vec![];
             for event in player_rx {
-                match codec::send(&mut player_writer, &event, &mut buf) {
+                match frame::write(&mut player_writer, &event, &mut buf) {
                     Ok(()) => {}
-                    Err(codec::Error::Io(e))
+                    Err(frame::Error::Io(e))
                         if matches!(
                             e.kind(),
-                            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut,
                         ) =>
                     {
                         info!("[{event_addr}] server stopped responding");
@@ -75,15 +85,15 @@ pub fn connect(
             let mut control_reader = BufReader::new(&*event_stream);
             let mut buf = vec![];
             let disconnect_reason = loop {
-                let event = match codec::recv(&mut control_reader, &mut buf) {
+                let event = match frame::read(&mut control_reader, &mut buf) {
                     Ok(event) => event,
-                    Err(codec::Error::ConnectionClosed) => {
+                    Err(frame::Error::ConnectionClosed) => {
                         break disconnect::Reason::Closed;
                     }
-                    Err(codec::Error::Io(e))
+                    Err(frame::Error::Io(e))
                         if matches!(
                             e.kind(),
-                            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut,
                         ) =>
                     {
                         info!("[{event_addr}] server stopped responding");
@@ -111,13 +121,13 @@ pub fn connect(
         let mut chunk_reader = BufReader::new(&*chunk_stream);
         let mut buf = vec![];
         let disconnect_reason = loop {
-            match codec::recv(&mut chunk_reader, &mut buf) {
+            match frame::read(&mut chunk_reader, &mut buf) {
                 Ok(event) => {
                     if chunk_tx.send(event).is_err() {
                         break disconnect::Reason::Closed;
                     }
                 }
-                Err(codec::Error::ConnectionClosed) => {
+                Err(frame::Error::ConnectionClosed) => {
                     break disconnect::Reason::Closed;
                 }
                 Err(e) => {
@@ -130,7 +140,12 @@ pub fn connect(
         let _ = disconnect_tx.send(disconnect_reason);
     });
 
-    (player_tx, control_rx, chunk_rx, disconnect_rx)
+    Ok(Connection {
+        player_tx,
+        control_rx,
+        chunk_rx,
+        disconnect_rx,
+    })
 }
 
 pub fn relay(
@@ -144,8 +159,8 @@ pub fn relay(
                 return Err(disconnect::Reason::Closed);
             }
         }
-        control::Event::Kicked { reason } => {
-            return Err(disconnect::Reason::Kicked(reason));
+        control::Event::Kicked(reason) => {
+            return Err(reason.into());
         }
         _ => {
             if control_tx.send(event).is_err() {
@@ -156,5 +171,19 @@ pub fn relay(
     Ok(())
 }
 
-const READ_TIMEOUT: Duration = KEEP_ALIVE_TIMEOUT;
-const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+pub struct Connection {
+    pub player_tx: Sender<player::Event>,
+    pub control_rx: Receiver<control::Event>,
+    pub chunk_rx: Receiver<chunk::Event>,
+    pub disconnect_rx: Receiver<disconnect::Reason>,
+}
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error(transparent)]
+    Attach(#[from] attach::connect::Error),
+    #[error("connection setup: {source}")]
+    Setup { source: io::Error },
+}
+
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);

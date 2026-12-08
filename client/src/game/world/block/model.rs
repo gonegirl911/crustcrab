@@ -1,13 +1,12 @@
 use super::geometry::{Corner, Side};
-use crate::game::world::block;
-use base::{collections::indexmap::FxIndexMap, toml};
+use crate::{asset, game::world::block};
+use base::collections::indexmap::FxIndexMap;
 use compact_str::CompactString;
 use enum_map::{Enum, EnumMap};
 use nalgebra::Vector3;
 use rustc_hash::FxHashMap;
 use serde::Deserialize;
-use std::sync::LazyLock;
-use walkdir::{DirEntry, WalkDir};
+use std::{collections::hash_map::Entry, sync::LazyLock};
 
 pub(super) struct Definition {
     has_flat_icon: bool,
@@ -52,35 +51,39 @@ pub(super) static DEFINITIONS: LazyLock<FxIndexMap<CompactString, Definition>> =
     });
 
 static CONFIGS: LazyLock<FxHashMap<CompactString, Config>> = LazyLock::new(|| {
-    fn is_hidden(entry: &DirEntry) -> bool {
-        entry
-            .file_name()
-            .to_str()
-            .is_some_and(|s| s.starts_with('.'))
-    }
+    let mut configs = FxHashMap::default();
 
-    let configs = WalkDir::new("client/assets/config/models")
-        .follow_links(true)
-        .into_iter()
-        .filter_entry(|entry| !is_hidden(entry))
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().extension().is_some_and(|s| s == "toml"))
-        .map(|entry| {
-            let path = entry.path();
-            (
-                path.file_stem()
-                    .unwrap()
-                    .to_str()
-                    .unwrap_or_else(|| panic!("{} should have a valid UTF-8 stem", path.display()))
-                    .into(),
-                toml::deserialize(path),
-            )
-        })
-        .collect::<FxHashMap<_, _>>();
+    for (path, config) in &*asset::CONFIGS {
+        let Ok(path) = path.strip_prefix("models") else {
+            continue;
+        };
+
+        let name = path
+            .file_stem()
+            .unwrap()
+            .to_str()
+            .unwrap_or_else(|| panic!("{} must have a valid UTF-8 stem", path.display()))
+            .into();
+
+        match configs.entry(name) {
+            Entry::Occupied(entry) => {
+                let name = entry.key();
+                panic!("`{name}` model is defined multiple times");
+            }
+            Entry::Vacant(entry) => {
+                let name = entry.key();
+                let config = config
+                    .clone()
+                    .try_into()
+                    .unwrap_or_else(|e| panic!("interpret `{name}` model config: {e}"));
+                entry.insert(config);
+            }
+        }
+    }
 
     assert!(
         configs.contains_key(block::Definition::DEFAULT_MODEL_NAME),
-        "\"{}\" model must be configured",
+        "`{}` model must be configured",
         block::Definition::DEFAULT_MODEL_NAME,
     );
 

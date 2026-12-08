@@ -2,15 +2,19 @@ pub(crate) mod depth;
 
 use crate::{
     event::{self, Event},
-    renderer::{Renderer, Surface},
+    renderer::surface::Surface,
 };
 use std::array;
 
 pub(crate) struct ScreenTexture(ScreenTextureArray<1>);
 
 impl ScreenTexture {
-    pub(crate) fn new(renderer: &Renderer, surface: &Surface, format: wgpu::TextureFormat) -> Self {
-        Self(ScreenTextureArray::new(renderer, surface, format))
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        surface_config: &wgpu::SurfaceConfiguration,
+        format: wgpu::TextureFormat,
+    ) -> Self {
+        Self(ScreenTextureArray::new(device, surface_config, format))
     }
 
     pub(crate) fn view(&self) -> &wgpu::TextureView {
@@ -27,10 +31,10 @@ impl ScreenTexture {
 }
 
 impl event::Handler for ScreenTexture {
-    type Context<'a> = (&'a Renderer, &'a Surface);
+    type Context<'a> = (&'a wgpu::Device, &'a Surface<'a>);
 
-    fn handle(&mut self, event: &Event, (renderer, surface): Self::Context<'_>) {
-        self.0.handle(event, (renderer, surface));
+    fn handle(&mut self, event: &Event, (device, surface): Self::Context<'_>) {
+        self.0.handle(event, (device, surface));
     }
 }
 
@@ -43,13 +47,13 @@ pub(in crate::renderer) struct ScreenTextureArray<const N: usize> {
 
 impl<const N: usize> ScreenTextureArray<N> {
     pub(in crate::renderer) fn new(
-        renderer @ Renderer { device, .. }: &Renderer,
-        surface: &Surface,
+        device: &wgpu::Device,
+        surface_config: &wgpu::SurfaceConfiguration,
         format: wgpu::TextureFormat,
     ) -> Self {
         const { assert!(N != 0) };
 
-        let textures = array::from_fn(|_| Self::create_texture(renderer, surface, format));
+        let textures = array::from_fn(|_| Self::create_texture(device, surface_config, format));
         let views = textures.each_ref().map(Self::create_view);
         let sampler = device.create_sampler(&Default::default());
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -75,7 +79,7 @@ impl<const N: usize> ScreenTextureArray<N> {
         });
         let bind_groups = views
             .each_ref()
-            .map(|view| Self::create_bind_group(renderer, view, &sampler, &bind_group_layout));
+            .map(|view| Self::create_bind_group(device, view, &sampler, &bind_group_layout));
         Self {
             views,
             sampler,
@@ -94,15 +98,15 @@ impl<const N: usize> ScreenTextureArray<N> {
     }
 
     fn create_texture(
-        Renderer { device, .. }: &Renderer,
-        surface: &Surface,
+        device: &wgpu::Device,
+        &wgpu::SurfaceConfiguration { width, height, .. }: &wgpu::SurfaceConfiguration,
         format: wgpu::TextureFormat,
     ) -> wgpu::Texture {
         device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size: wgpu::Extent3d {
-                width: surface.config.width,
-                height: surface.config.height,
+                width,
+                height,
                 depth_or_array_layers: 1,
             },
             mip_level_count: 1,
@@ -111,6 +115,7 @@ impl<const N: usize> ScreenTextureArray<N> {
             format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         })
     }
 
@@ -119,7 +124,7 @@ impl<const N: usize> ScreenTextureArray<N> {
     }
 
     fn create_bind_group(
-        Renderer { device, .. }: &Renderer,
+        device: &wgpu::Device,
         view: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
         layout: &wgpu::BindGroupLayout,
@@ -142,15 +147,16 @@ impl<const N: usize> ScreenTextureArray<N> {
 }
 
 impl<const N: usize> event::Handler for ScreenTextureArray<N> {
-    type Context<'a> = (&'a Renderer, &'a Surface);
+    type Context<'a> = (&'a wgpu::Device, &'a Surface<'a>);
 
-    fn handle(&mut self, _: &Event, (renderer, surface): Self::Context<'_>) {
+    fn handle(&mut self, _: &Event, (device, surface): Self::Context<'_>) {
         if surface.is_resized() {
             let format = self.format();
-            let textures = array::from_fn(|_| Self::create_texture(renderer, surface, format));
+            let textures =
+                array::from_fn(|_| Self::create_texture(device, &surface.config, format));
             self.views = textures.each_ref().map(Self::create_view);
             self.bind_groups = self.views.each_ref().map(|view| {
-                Self::create_bind_group(renderer, view, &self.sampler, &self.bind_group_layout)
+                Self::create_bind_group(device, view, &self.sampler, &self.bind_group_layout)
             });
         }
     }

@@ -1,14 +1,14 @@
 use super::Gui;
 use crate::{
     CONFIG,
+    asset::{IMAGES, SHADERS},
     event::{self, Event},
     renderer::{
-        Renderer,
-        buffer::MemoryState,
+        memory,
         post_process::PostProcessor,
-        render_pipeline::{RenderPipeline, read_wgsl},
+        render_pipeline::RenderPipeline,
         surface::Surface,
-        texture::image::{ImageTexture, load_rgba},
+        texture::image::{ColorSpace, ImageTexture},
         uniform::Uniform,
     },
 };
@@ -23,16 +23,17 @@ pub(super) struct Crosshair {
 }
 
 impl Crosshair {
-    pub(super) fn new(renderer: &Renderer) -> Self {
-        let uniform = Uniform::new(renderer, MemoryState::UNINIT, wgpu::ShaderStages::VERTEX);
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let uniform = Uniform::new(device, memory::State::UNINIT, wgpu::ShaderStages::VERTEX);
         let texture = ImageTexture::builder()
-            .renderer(renderer)
-            .image(&load_rgba("client/assets/textures/gui/crosshair.png"))
-            .is_srgb(false)
+            .device(device)
+            .queue(queue)
+            .data(&IMAGES["gui/crosshair.png"])
+            .color_space(ColorSpace::Linear)
             .build();
         let render_pipeline = RenderPipeline::builder()
-            .renderer(renderer)
-            .shader_desc(read_wgsl("client/assets/shaders/crosshair.wgsl"))
+            .device(device)
+            .shader_desc(SHADERS.descriptor("crosshair"))
             .bind_group_layouts(&[
                 Some(&uniform.bind_group_layout),
                 Some(&texture.bind_group_layout),
@@ -68,13 +69,13 @@ impl Crosshair {
 }
 
 impl event::Handler for Crosshair {
-    type Context<'a> = (&'a Renderer, &'a Surface);
+    type Context<'a> = (&'a wgpu::Queue, &'a Surface<'a>);
 
-    fn handle(&mut self, _: &Event, (renderer, surface): Self::Context<'_>) {
+    fn handle(&mut self, _: &Event, (queue, surface): Self::Context<'_>) {
         if surface.is_resized() {
             self.uniform.set(
-                renderer,
-                &UniformData::new(surface, CONFIG.gui.crosshair.size),
+                queue,
+                &UniformData::new(&surface.config, CONFIG.gui.crosshair.size),
             );
         }
     }
@@ -87,8 +88,8 @@ struct UniformData {
 }
 
 impl UniformData {
-    fn new(surface: &Surface, size: f32) -> Self {
-        let size = Gui::unit(surface) * size;
+    fn new(surface_config: &wgpu::SurfaceConfiguration, size: f32) -> Self {
+        let size = Gui::unit(surface_config) * size;
         let transform = Gui::transform(size, Vector2::repeat(0.5));
         Self { transform }
     }

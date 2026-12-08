@@ -1,9 +1,5 @@
-use crate::renderer::{
-    Renderer,
-    render_pipeline::{RenderPipeline, read_wgsl},
-};
+use crate::{asset::SHADERS, renderer::render_pipeline::RenderPipeline};
 use bon::bon;
-use enum_map::Enum;
 use std::ops::Deref;
 
 pub(crate) struct Blit(RenderPipeline);
@@ -11,18 +7,16 @@ pub(crate) struct Blit(RenderPipeline);
 #[bon]
 impl Blit {
     #[builder]
-    pub(crate) fn new(
-        renderer: &Renderer,
-        input_bind_group_layout: &wgpu::BindGroupLayout,
-        #[builder(default)] operation: Operation,
+    pub(crate) fn new<'a>(
+        device: &'a wgpu::Device,
+        input_bind_group_layout: &'a wgpu::BindGroupLayout,
         format: wgpu::TextureFormat,
     ) -> Self {
         Self(
             RenderPipeline::builder()
-                .renderer(renderer)
-                .shader_desc(read_wgsl("client/assets/shaders/blit.wgsl"))
+                .device(device)
+                .shader_desc(SHADERS.descriptor("blit"))
                 .bind_group_layouts(&[Some(input_bind_group_layout)])
-                .fragment_entry_point(operation.fragment_entry_point())
                 .format(format)
                 .build(),
         )
@@ -43,23 +37,5 @@ impl Deref for Blit {
 
     fn deref(&self) -> &Self::Target {
         &self.0
-    }
-}
-
-#[derive(Clone, Copy, Enum, Default)]
-pub(crate) enum Operation {
-    #[default]
-    Copy,
-    EncodeSrgb,
-    DecodeSrgb,
-}
-
-impl Operation {
-    fn fragment_entry_point(&self) -> &'static str {
-        match self {
-            Self::Copy => "fs_copy",
-            Self::EncodeSrgb => "fs_encode_srgb",
-            Self::DecodeSrgb => "fs_decode_srgb",
-        }
     }
 }

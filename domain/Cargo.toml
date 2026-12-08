@@ -12,7 +12,6 @@ bitvec = { workspace = true }
 compact_str = { workspace = true, features = ["serde"] }
 crossbeam-channel = { workspace = true }
 enum_map = { workspace = true }
-log = { workspace = true }
 nalgebra = { workspace = true }
 postcard = { workspace = true }
 rustc-hash = { workspace = true }

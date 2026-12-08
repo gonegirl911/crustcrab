@@ -1,6 +1,6 @@
-use crate::renderer::{
-    self, Immediates as _, Renderer,
-    render_pipeline::{RenderPipeline, read_wgsl},
+use crate::{
+    asset::SHADERS,
+    renderer::{self, Immediates as _, render_pipeline::RenderPipeline},
 };
 use bytemuck::{Pod, Zeroable};
 
@@ -8,14 +8,14 @@ pub(crate) struct Blender(RenderPipeline);
 
 impl Blender {
     pub(crate) fn new(
-        renderer: &Renderer,
+        device: &wgpu::Device,
         input_bind_group_layout: &wgpu::BindGroupLayout,
         format: wgpu::TextureFormat,
     ) -> Self {
         Self(
             RenderPipeline::builder()
-                .renderer(renderer)
-                .shader_desc(read_wgsl("client/assets/shaders/blender.wgsl"))
+                .device(device)
+                .shader_desc(SHADERS.descriptor("blender"))
                 .bind_group_layouts(&[Some(input_bind_group_layout)])
                 .immediate_size(Immediates::SIZE)
                 .format(format)

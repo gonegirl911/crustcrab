@@ -1,5 +1,4 @@
 use super::ScreenTexture;
-use crate::renderer::{Renderer, Surface};
 use std::ops::{Deref, DerefMut};
 
 pub(crate) struct DepthTexture(ScreenTexture);
@@ -7,8 +6,8 @@ pub(crate) struct DepthTexture(ScreenTexture);
 impl DepthTexture {
     pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
-    pub(crate) fn new(renderer: &Renderer, surface: &Surface) -> Self {
-        Self(ScreenTexture::new(renderer, surface, Self::FORMAT))
+    pub(crate) fn new(device: &wgpu::Device, surface_config: &wgpu::SurfaceConfiguration) -> Self {
+        Self(ScreenTexture::new(device, surface_config, Self::FORMAT))
     }
 }
 

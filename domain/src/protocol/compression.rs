@@ -7,9 +7,10 @@ use std::{
     io, mem,
     sync::{Arc, OnceLock},
 };
+use thiserror::Error;
 use zstd::{
     bulk::{Compressor, Decompressor},
-    zstd_safe,
+    zstd_safe::{self, ContentSizeError},
 };
 
 pub struct Compressed<T> {
@@ -46,21 +47,32 @@ impl<'de, T: DeserializeOwned> Deserialize<'de> for Compressed<T> {
 }
 
 fn compress(ctx: &mut Compressor, raw: &[u8]) -> Vec<u8> {
+    assert!(raw.len() as u64 <= MAX_CONTENT_LEN);
     ctx.compress(raw).unwrap()
 }
 
-fn decompress(ctx: &mut Decompressor, wire: &[u8]) -> io::Result<Vec<u8>> {
+fn decompress(ctx: &mut Decompressor, wire: &[u8]) -> Result<Vec<u8>, Error> {
     let len = zstd_safe::get_frame_content_size(wire)
-        .map_err(|e| io::Error::other(e.to_string()))?
-        .ok_or_else(|| io::Error::other("zstd frame lacks content size"))?;
+        .map_err(Error::ContentSize)?
+        .ok_or(Error::MissingContentSize)?;
 
-    if len > MAX_CONTENT_LEN as u64 {
-        return Err(io::Error::other(format!(
-            "zstd content size {len} exceeds {MAX_CONTENT_LEN}"
-        )));
+    if len > MAX_CONTENT_LEN {
+        return Err(Error::ExcessiveContentSize);
     }
 
-    ctx.decompress(wire, len as usize)
+    Ok(ctx.decompress(wire, len as usize)?)
+}
+
+#[derive(Debug, Error)]
+enum Error {
+    #[error("get zstd frame content size: {0}")]
+    ContentSize(ContentSizeError),
+    #[error("missing zstd frame content size")]
+    MissingContentSize,
+    #[error("excessive zstd frame content size")]
+    ExcessiveContentSize,
+    #[error(transparent)]
+    Io(#[from] io::Error),
 }
 
 thread_local! {
@@ -69,4 +81,4 @@ thread_local! {
     static RAW_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(vec![]) };
 }
 
-const MAX_CONTENT_LEN: usize = 256 * 1024;
+const MAX_CONTENT_LEN: u64 = 256 * 1024;
