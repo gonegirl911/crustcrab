@@ -3,6 +3,7 @@ mod queue;
 mod scheduler;
 
 use super::available_parallelism;
+use crate::log::warn_once;
 use crossbeam_channel::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use demotion::demote;
 use scheduler::{Admitted, Completed, EnqueueOptions, Scheduler};
@@ -25,7 +26,9 @@ impl<I, O, K> JobPool<I, O, K> {
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(available_parallelism(headroom))
             .start_handler(|_| {
-                _ = demote();
+                if let Err(e) = demote() {
+                    warn_once!("demote job pool thread: {e}");
+                }
             })
             .build()
             .unwrap_or_else(|e| panic!("build rayon thread pool: {e}"));
